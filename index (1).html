@@ -1,0 +1,1762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>meli@dojang:~ — Birthday Patch v1.0</title>
+  <style>
+    :root {
+      --bg: #060a08;
+      --bg-grid: rgba(52, 245, 150, 0.045);
+      --panel: #0b120f;
+      --panel-alt: #0f1915;
+      --border: #1d3a2c;
+      --border-bright: #34f596;
+      --text: #d7f7e6;
+      --muted: #7aa690;
+      --green: #34f596;
+      --cyan: #38bdf8;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --gold: #f5c542;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg);
+      background-image:
+        linear-gradient(var(--bg-grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+      background-size: 28px 28px;
+      color: var(--text);
+      font-family: var(--mono);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle CRT scanline overlay */
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.14) 0px,
+        rgba(0, 0, 0, 0.14) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      z-index: 40;
+      opacity: 0.45;
+    }
+
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 50;
+    }
+
+    .app-wrap {
+      position: relative;
+      z-index: 10;
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 16px 14px 40px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .terminal {
+      background: linear-gradient(180deg, #0d1612 0%, #09100d 100%);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow:
+        0 0 0 1px rgba(52, 245, 150, 0.08),
+        0 18px 48px rgba(0, 0, 0, 0.72),
+        0 0 36px rgba(52, 245, 150, 0.06);
+      overflow: hidden;
+    }
+
+    .terminal.shake {
+      animation: shake 0.36s ease-in-out;
+      border-color: var(--red);
+      box-shadow:
+        0 0 0 1px rgba(248, 113, 113, 0.45),
+        0 0 30px rgba(248, 113, 113, 0.28);
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-7px); }
+      40% { transform: translateX(7px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(4px); }
+    }
+
+    .titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #0f1b15;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #274235;
+    }
+    .dot.r { background: #ef4444; }
+    .dot.y { background: #f59e0b; }
+    .dot.g { background: #22c55e; }
+
+    .title-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: center;
+      flex: 1;
+    }
+
+    .status-pill {
+      font-size: 0.7rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--green);
+      background: rgba(52, 245, 150, 0.08);
+      flex-shrink: 0;
+    }
+
+    /* Progress bar */
+    .progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      background: rgba(6, 10, 8, 0.55);
+      border-bottom: 1px solid rgba(29, 58, 44, 0.7);
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .steps {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .step-bar {
+      height: 5px;
+      flex: 1;
+      border-radius: 99px;
+      background: #172b21;
+      transition: background 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .step-bar.done {
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(52, 245, 150, 0.5);
+    }
+
+    .step-bar.active {
+      background: var(--cyan);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+    }
+
+    .content {
+      padding: 18px 16px 22px;
+    }
+
+    .stage {
+      display: none;
+      animation: fadeIn 0.28s ease;
+    }
+
+    .stage.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(5px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .prompt-line {
+      color: var(--green);
+      font-size: 0.86rem;
+      margin: 0 0 10px;
+      word-break: break-word;
+    }
+
+    .prompt-line .dim {
+      color: var(--muted);
+    }
+
+    h1, h2, h3 {
+      margin: 0 0 10px;
+      line-height: 1.25;
+      font-weight: 700;
+    }
+
+    h1 {
+      font-size: 1.38rem;
+      color: #ffffff;
+    }
+
+    h2 {
+      font-size: 1.12rem;
+      color: var(--green);
+    }
+
+    p {
+      margin: 0 0 12px;
+      font-size: 0.91rem;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .tag-ok { color: var(--green); font-weight: 700; }
+    .tag-warn { color: var(--amber); font-weight: 700; }
+    .tag-err { color: var(--red); font-weight: 700; }
+    .tag-info { color: var(--cyan); font-weight: 700; }
+
+    /* Boot log */
+    .boot-log {
+      background: #050806;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 185px;
+      font-size: 0.8rem;
+      line-height: 1.65;
+      margin-bottom: 14px;
+      overflow-x: auto;
+    }
+
+    .boot-line {
+      margin: 0;
+      opacity: 0;
+      transform: translateX(-4px);
+      animation: lineIn 0.18s ease forwards;
+      word-break: break-word;
+    }
+
+    @keyframes lineIn {
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 1em;
+      background: var(--green);
+      vertical-align: -2px;
+      animation: blink 0.9s steps(1) infinite;
+    }
+
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+
+    /* Buttons */
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    button {
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      font-weight: 700;
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border-bright);
+      background: rgba(52, 245, 150, 0.14);
+      color: var(--green);
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button:hover {
+      background: rgba(52, 245, 150, 0.24);
+      box-shadow: 0 0 14px rgba(52, 245, 150, 0.22);
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    button.primary {
+      background: var(--green);
+      color: #04110b;
+      border-color: var(--green);
+      flex: 1;
+      min-width: 190px;
+    }
+
+    button.primary:hover {
+      background: #5ffab0;
+    }
+
+    button.secondary {
+      background: transparent;
+      color: var(--muted);
+      border-color: var(--border);
+    }
+
+    button.secondary:hover {
+      color: var(--text);
+      border-color: var(--muted);
+      box-shadow: none;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    /* Breadboard Wire Mini-Game */
+    .board-card {
+      position: relative;
+      background: #07100c;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 10px;
+      margin: 12px 0;
+    }
+
+    .board-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+      padding: 0 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .breadboard-area {
+      position: relative;
+      display: flex;
+      justify-content: space-between;
+      align-items: stretch;
+      gap: 44px;
+      min-height: 196px;
+    }
+
+    .wire-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .pin-col {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      width: 44%;
+    }
+
+    .pin-btn {
+      width: 100%;
+      min-height: 52px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d1813;
+      color: var(--text);
+      font-size: 0.76rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      text-align: left;
+    }
+
+    .pin-btn.right {
+      flex-direction: row-reverse;
+      text-align: right;
+    }
+
+    .pin-btn .pin-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 2px solid currentColor;
+      background: #050806;
+    }
+
+    .pin-btn.vcc { color: var(--amber); border-color: rgba(251, 191, 36, 0.45); }
+    .pin-btn.tx { color: var(--cyan); border-color: rgba(56, 189, 248, 0.45); }
+    .pin-btn.gnd { color: var(--green); border-color: rgba(52, 245, 150, 0.45); }
+
+    .pin-btn.selected {
+      background: rgba(255, 255, 255, 0.09);
+      border-width: 2px;
+      box-shadow: 0 0 12px currentColor;
+    }
+
+    .pin-btn.connected {
+      opacity: 0.92;
+      background: rgba(52, 245, 150, 0.12);
+    }
+
+    .pin-btn.connected .pin-dot {
+      background: currentColor;
+    }
+
+    .pin-sub {
+      display: block;
+      font-size: 0.65rem;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .console-feedback {
+      min-height: 44px;
+      margin-top: 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px dashed var(--border);
+      background: rgba(5, 8, 6, 0.75);
+      font-size: 0.81rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .console-feedback.ok {
+      border-color: var(--green);
+      color: var(--green);
+      border-style: solid;
+    }
+
+    .console-feedback.err {
+      border-color: var(--red);
+      color: var(--red);
+      border-style: solid;
+    }
+
+    .console-feedback.warn {
+      border-color: var(--amber);
+      color: var(--amber);
+      border-style: solid;
+    }
+
+    .counter-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 8px;
+      padding: 0 2px;
+    }
+
+    /* Cipher Stage */
+    .cipher-box {
+      background: #050806;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 12px;
+      text-align: center;
+      margin: 12px 0;
+    }
+
+    .cipher-label {
+      font-size: 0.72rem;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .cipher-text {
+      font-size: 1.45rem;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      color: var(--amber);
+      word-break: break-word;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      min-width: 170px;
+      min-height: 46px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #050806;
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 0.95rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--green);
+      box-shadow: 0 0 0 2px rgba(52, 245, 150, 0.2);
+    }
+
+    .hint-box {
+      display: none;
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      background: rgba(56, 189, 248, 0.07);
+      font-size: 0.82rem;
+    }
+
+    .hint-box.open {
+      display: block;
+    }
+
+    .slider-wrap {
+      margin-top: 10px;
+    }
+
+    .slider-wrap label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--cyan);
+      margin-bottom: 6px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--cyan);
+      min-height: 28px;
+    }
+
+    .preview-decoded {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #050806;
+      border: 1px solid var(--border);
+      text-align: center;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--text);
+    }
+
+    /* Final Birthday Screen */
+    .belt-badge {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      height: 26px;
+      max-width: 240px;
+      margin: 8px 0 14px;
+      background: linear-gradient(180deg, #1d1d22 0%, #09090b 65%, #16161a 100%);
+      border: 1px solid #3f3f46;
+      border-radius: 4px;
+      padding-right: 14px;
+      gap: 7px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    }
+
+    .belt-rank-label {
+      position: absolute;
+      left: 10px;
+      font-size: 0.66rem;
+      color: #d4d4d8;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .belt-stripe {
+      width: 7px;
+      height: 100%;
+      background: linear-gradient(90deg, #d69e2e, #fde047, #ca8a04);
+      box-shadow: 0 0 6px rgba(245, 197, 66, 0.4);
+    }
+
+    .letter-card {
+      background: #07100c;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--green);
+      border-radius: 8px;
+      padding: 14px;
+      margin: 12px 0;
+    }
+
+    .letter-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    .signature {
+      margin-top: 10px;
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .patch-notes {
+      list-style: none;
+      padding: 0;
+      margin: 10px 0 0;
+      font-size: 0.84rem;
+    }
+
+    .patch-notes li {
+      padding: 6px 0 6px 18px;
+      position: relative;
+      border-bottom: 1px dashed rgba(29, 58, 44, 0.55);
+    }
+
+    .patch-notes li:last-child {
+      border-bottom: none;
+    }
+
+    .patch-notes li::before {
+      content: "+";
+      position: absolute;
+      left: 2px;
+      color: var(--green);
+      font-weight: 800;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .stat-tile {
+      background: #050806;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+    }
+
+    .stat-k {
+      font-size: 0.68rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .stat-v {
+      font-size: 0.84rem;
+      color: #ffffff;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .easter-egg {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(245, 197, 66, 0.45);
+      background: rgba(245, 197, 66, 0.08);
+      font-size: 0.82rem;
+      color: #fef08a;
+    }
+
+    .easter-egg.open {
+      display: block;
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: 12px;
+    }
+
+
+    /* Prank Fakeout Screen */
+    .terminal.prank-alert {
+      border-color: var(--red);
+      box-shadow:
+        0 0 0 1px rgba(248, 113, 113, 0.35),
+        0 18px 48px rgba(0, 0, 0, 0.78),
+        0 0 42px rgba(248, 113, 113, 0.22);
+      animation: alertPulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes alertPulse {
+      0%, 100% {
+        box-shadow:
+          0 0 0 1px rgba(248, 113, 113, 0.3),
+          0 18px 48px rgba(0, 0, 0, 0.78),
+          0 0 28px rgba(248, 113, 113, 0.16);
+      }
+      50% {
+        box-shadow:
+          0 0 0 1px rgba(248, 113, 113, 0.65),
+          0 18px 48px rgba(0, 0, 0, 0.78),
+          0 0 46px rgba(248, 113, 113, 0.32);
+      }
+    }
+
+    .terminal.prank-jk {
+      border-color: var(--green);
+      box-shadow:
+        0 0 0 1px rgba(52, 245, 150, 0.45),
+        0 18px 48px rgba(0, 0, 0, 0.78),
+        0 0 42px rgba(52, 245, 150, 0.28);
+    }
+
+    .status-pill.alert {
+      color: var(--red);
+      border-color: rgba(248, 113, 113, 0.55);
+      background: rgba(248, 113, 113, 0.12);
+    }
+
+    .step-bar.prank {
+      background: var(--red);
+      box-shadow: 0 0 8px rgba(248, 113, 113, 0.55);
+    }
+
+    .prank-card {
+      background: #140808;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      border-left: 4px solid var(--red);
+      border-radius: 10px;
+      padding: 18px 14px;
+      margin: 12px 0;
+      text-align: center;
+    }
+
+    .prank-card.jk-mode {
+      background: #07140e;
+      border-color: rgba(52, 245, 150, 0.5);
+      border-left-color: var(--green);
+    }
+
+    .prank-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 3px 10px;
+      border-radius: 999px;
+      color: var(--red);
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      background: rgba(248, 113, 113, 0.1);
+      margin-bottom: 10px;
+    }
+
+    .prank-headline {
+      font-size: 1.18rem;
+      font-weight: 800;
+      color: #ffffff;
+      margin: 0 0 8px;
+    }
+
+    .prank-timer {
+      font-size: 3.1rem;
+      font-weight: 800;
+      line-height: 1;
+      color: var(--red);
+      text-shadow: 0 0 20px rgba(248, 113, 113, 0.45);
+      margin: 10px 0 6px;
+    }
+
+    .prank-timer.jk-pop {
+      font-size: 2.8rem;
+      color: var(--green);
+      text-shadow: 0 0 22px rgba(52, 245, 150, 0.5);
+    }
+
+    .prank-log {
+      background: #080404;
+      border: 1px solid rgba(248, 113, 113, 0.3);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 12px;
+      font-size: 0.8rem;
+      color: #fca5a5;
+      text-align: left;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      word-break: break-word;
+    }
+
+    .prank-log.jk-log {
+      background: #050806;
+      border-color: rgba(52, 245, 150, 0.35);
+      color: var(--green);
+    }
+
+    button.alert-btn {
+      border-color: rgba(248, 113, 113, 0.65);
+      background: rgba(248, 113, 113, 0.14);
+      color: #fecaca;
+      flex: 1;
+      min-width: 170px;
+    }
+
+    button.alert-btn:hover {
+      background: rgba(248, 113, 113, 0.25);
+      box-shadow: 0 0 14px rgba(248, 113, 113, 0.24);
+    }
+
+    @media (max-width: 420px) {
+      .breadboard-area { gap: 28px; }
+      .pin-col { width: 46%; }
+      .pin-btn { font-size: 0.72rem; padding: 8px 8px; }
+      .stats-grid { grid-template-columns: 1fr; }
+      h1 { font-size: 1.24rem; }
+      .cipher-text { font-size: 1.25rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
+  <main class="app-wrap">
+    <section class="terminal" id="terminalCard" aria-label="Birthday Terminal">
+      <div class="titlebar">
+        <div class="window-dots" aria-hidden="true">
+          <span class="dot r"></span>
+          <span class="dot y"></span>
+          <span class="dot g"></span>
+        </div>
+        <div class="title-text" id="windowTitle">meli@dojang:~ — bash</div>
+        <div class="status-pill" id="statusPill">BOOT</div>
+      </div>
+
+      <div class="progress-wrap">
+        <span id="stepLabel">STEP 0 / 3</span>
+        <div class="steps" aria-hidden="true">
+          <div class="step-bar active" id="bar0"></div>
+          <div class="step-bar" id="bar1"></div>
+          <div class="step-bar" id="bar2"></div>
+          <div class="step-bar" id="bar3"></div>
+        </div>
+      </div>
+
+      <div class="content">
+        <!-- STAGE 0: BOOT SEQUENCE -->
+        <section class="stage active" id="stage0">
+          <p class="prompt-line"><span class="dim">guest@camp-node:~$</span> ./run_birthday_payload.sh</p>
+          <div class="boot-log" id="bootLog" role="log" aria-live="polite"></div>
+          <div class="btn-row">
+            <button type="button" class="primary" id="startBtn" disabled>&gt; INITIALIZING...</button>
+            <button type="button" class="secondary" id="skipBootBtn">Skip Boot</button>
+          </div>
+        </section>
+
+        <!-- STAGE 1: BREADBOARD WIRE CHECK -->
+        <section class="stage" id="stage1">
+          <p class="prompt-line"><span class="dim">meli@lab:~$</span> sudo wire-check --safety-mode=ON</p>
+          <h2>Challenge 1: Don't Fry the Circuit Board</h2>
+          <p class="muted">
+            Tap a pin on the <strong>left</strong>, then tap its matching pin on the <strong>right</strong> to wire the board safely.
+            (Fair warning: connecting <strong>VCC</strong> to <strong>GND</strong> releases the magic smoke.)
+          </p>
+
+          <div class="board-card">
+            <div class="board-labels">
+              <span>Source Pins</span>
+              <span>Board Headers</span>
+            </div>
+            <div class="breadboard-area" id="breadboardArea">
+              <svg class="wire-svg" id="wireSvg" aria-hidden="true"></svg>
+              <div class="pin-col" id="leftPins"></div>
+              <div class="pin-col" id="rightPins"></div>
+            </div>
+          </div>
+
+          <div class="console-feedback" id="wireFeedback">
+            <span>Select a left pin to start wiring.</span>
+          </div>
+          <div class="counter-strip">
+            <span id="wireProgress">Connected: 0 / 3</span>
+            <span id="fryCounter">Boards fried: 0</span>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="primary" id="toStage2Btn" disabled>&gt; NEXT: DECRYPT MESSAGE</button>
+            <button type="button" class="secondary" id="resetWiresBtn">Reset Wires</button>
+          </div>
+        </section>
+
+        <!-- STAGE 2: CAESAR SHIFT PUZZLE -->
+        <section class="stage" id="stage2">
+          <p class="prompt-line"><span class="dim">meli@firewall:~$</span> decrypt --cipher=caesar packet.enc</p>
+          <h2>Challenge 2: Decrypt the Birthday Key</h2>
+          <p class="muted">
+            One final mini cipher stands between you and your belated birthday message. Decode the shifted phrase below and enter it to unlock the terminal.
+          </p>
+
+          <div class="cipher-box">
+            <div class="cipher-label">Encrypted Transmission</div>
+            <div class="cipher-text" id="cipherDisplay">VXGR NLFN</div>
+          </div>
+
+          <div class="input-row">
+            <input
+              type="text"
+              id="cipherInput"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="TYPE DECODED PHRASE"
+              aria-label="Decoded phrase"
+            />
+            <button type="button" class="primary" id="unlockBtn" style="flex:0 0 auto; min-width:120px;">&gt; UNLOCK</button>
+          </div>
+
+          <div class="console-feedback" id="cipherFeedback">
+            <span>Hint: each letter was shifted forward in the alphabet.</span>
+          </div>
+
+          <div class="hint-box" id="hintBox">
+            <div id="hintText"></div>
+            <div class="slider-wrap">
+              <label for="shiftSlider">
+                <span>Interactive Caesar Decoder</span>
+                <span id="shiftValLabel">Shift back: 0</span>
+              </label>
+              <input type="range" id="shiftSlider" min="0" max="25" value="0" />
+              <div class="preview-decoded" id="decodedPreview">VXGR NLFN</div>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="secondary" id="toggleHintBtn">Show Cipher Helper</button>
+          </div>
+        </section>
+
+        <!-- STAGE PRANK: HARMLESS "ACCESS" FAKEOUT -->
+        <section class="stage" id="stagePrank" aria-live="polite">
+          <p class="prompt-line" id="prankPrompt"><span class="dim">root@meli-phone:~#</span> ./thanks_for_access.sh</p>
+
+          <div class="prank-card" id="prankCard">
+            <div class="prank-badge" id="prankBadge">ACCESS GRANTED</div>
+            <h2 class="prank-headline" id="prankHeadline">Thank you for allowing me access to your phone.</h2>
+            <p class="muted" id="prankSub" style="margin-bottom:4px;">Deploying payload in...</p>
+            <div class="prank-timer" id="prankTimer">5</div>
+            <div class="prank-log" id="prankLog">[WARN] Connecting to camp server...</div>
+          </div>
+
+          <div class="btn-row" id="prankBtnRow">
+            <button type="button" class="alert-btn" id="prankStopBtn">WAIT, WHAT?!</button>
+          </div>
+          <div class="btn-row" id="jkBtnRow" style="display:none;">
+            <button type="button" class="primary" id="toRealBdayBtn">&gt; OKAY, SHOW MY MESSAGE</button>
+          </div>
+        </section>
+
+        <!-- STAGE 3: BIRTHDAY UNLOCKED -->
+        <section class="stage" id="stage3">
+          <p class="prompt-line"><span class="dim">root@dojang:~#</span> cat /birthday/note_for_meli.txt</p>
+          <h1 id="bdayTitle">Happy Belated Birthday, Meli!</h1>
+          <p class="muted" id="bdaySubtitle" style="margin-bottom:8px;">Patch Notes v1.0 — Delayed Deployment Edition</p>
+
+          <div class="belt-badge" aria-label="2nd Degree Black Belt">
+            <span class="belt-rank-label" id="beltLabel">2nd Degree Black Belt</span>
+            <span class="belt-stripe"></span>
+            <span class="belt-stripe"></span>
+          </div>
+
+          <div class="letter-card" id="letterCard"></div>
+
+          <h3 style="font-size:0.9rem; color:var(--cyan); margin-top:16px;">// RELEASE PATCH NOTES</h3>
+          <ul class="patch-notes" id="patchNotesList"></ul>
+
+          <div class="stats-grid">
+            <div class="stat-tile">
+              <div class="stat-k">Honoree</div>
+              <div class="stat-v" id="statName">Melina ("Meli")</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-k">Rank Verified</div>
+              <div class="stat-v" id="statBelt">2nd Degree Black Belt</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-k">Boards Fried Today</div>
+              <div class="stat-v" id="statFried">0 (New record!)</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-k">Phishing Check</div>
+              <div class="stat-v" style="color:var(--green);">JK — 100% safe QR!</div>
+            </div>
+          </div>
+
+          <div class="easter-egg" id="easterEggBox"></div>
+
+          <div class="btn-row">
+            <button type="button" class="primary" id="confettiBtn">Launch Confetti</button>
+            <button type="button" class="secondary" id="eggBtn">$ sudo whoami</button>
+            <button type="button" class="secondary" id="replayBtn">Replay</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <div class="footer-note">Static &amp; safe — no tracking, no ads, zero circuit boards harmed.</div>
+  </main>
+
+  <script>
+    // =========================================================================
+    //  EASY CUSTOMIZATION — Edit any text below before uploading index.html!
+    //  (Keep it cyber-safe: avoid last names, phone numbers, or home addresses.)
+    // =========================================================================
+    const CONFIG = {
+      recipientName: "Melina",
+      nickname: "Meli",
+      senderName: "Your Friend, Jocelyn",
+      beltRank: "2nd Degree Black Belt",
+      caesarPlaintext: "SUDO KICK", // Keep A-Z letters and spaces; puzzle updates automatically!
+      caesarShift: 3,               // Letters shifted forward (1–25)
+      birthdayTitle: "Happy Belated Birthday, Meli!",
+      birthdaySubtitle: "Patch Notes v1.0 — Delayed Deployment (Monday Handoff Edition)",
+      birthdayMessage: [
+        "Happy belated birthday! Even though the calendar beat me to it, consider this officially deployed on the very next login (aka seeing you on Monday).",
+        "Meeting you at cybersecurity camp was awesome—between surviving homeschool life, connecting jumper wires without accidentally frying the circuit boards, and watching you run the dojang as a 2nd degree black belt, you genuinely bring the best energy to everything you do.",
+        "Hope this next year brings you zero short circuits, tons of great memories, and plenty of broken boards (the wooden kind, not the breadboard kind)."
+      ],
+      patchNotes: [
+        "Delayed deployment patched — delivered live via totally-not-a-phishing-link QR code.",
+        "Upgraded firewall-defending & board-breaking stats (2nd Degree Black Belt verified).",
+        "Added built-in breadboard voltage protection to reduce magic smoke incidents by 99%.",
+        "Verified homeschool schedule compatibility: flexible enough for bonus birthday celebrations.",
+        "Added a 5-second harmless 'gotcha' prank screen right after SUDO KICK (zero phones actually harmed!)."
+      ],
+      easterEggText: "root@dojang:~$ Meli — certified board breaker, honorary circuit-board survivor, and officially the coolest person you could meet at a cybersecurity camp.",
+      prankSeconds: 5,
+      prankLines: [
+        "[WARN] Scanning camera roll for epic Taekwondo kicks...",
+        "[WARN] Double-checking breadboard safety record...",
+        "[WARN] Calculating belated birthday interest fees...",
+        "[WARN] Arming confetti cannon (definitely harmless)...",
+        "[....] Executing final payload..."
+      ]
+    };
+
+    // =========================================================================
+    //  APP STATE & HELPERS
+    // =========================================================================
+    const state = {
+      currentStage: 0,
+      bootTimers: [],
+      prankInterval: null,
+      prankFlipTimer: null,
+      prankAdvanceTimer: null,
+      prankRevealShown: false,
+      selectedLeft: null,
+      connections: {}, // leftId -> rightId
+      boardsFried: 0,
+      rightOrder: []
+    };
+
+    const PINS = [
+      { id: "vcc", label: "VCC (+3.3V)", sub: "Power", cls: "vcc", icon: "⚡", color: "#fbbf24" },
+      { id: "tx",  label: "DATA (TX)",   sub: "Signal", cls: "tx",  icon: "⇄",  color: "#38bdf8" },
+      { id: "gnd", label: "GND (0V)",    sub: "Ground", cls: "gnd", icon: "⏚",  color: "#34f596" }
+    ];
+
+    const RIGHT_META = {
+      vcc: { label: "VCC IN",  sub: "Power Rail", cls: "vcc", icon: "⚡" },
+      tx:  { label: "DATA RX", sub: "Data Pin",   cls: "tx",  icon: "⇄" },
+      gnd: { label: "GND PIN", sub: "Ground Bus", cls: "gnd", icon: "⏚" }
+    };
+
+    function caesarShiftText(str, shift) {
+      const s = ((shift % 26) + 26) % 26;
+      return str.toUpperCase().replace(/[A-Z]/g, (ch) => {
+        const code = ch.charCodeAt(0) - 65;
+        return String.fromCharCode(((code + s) % 26) + 65);
+      });
+    }
+
+    function normalizePhrase(str) {
+      return str.trim().toUpperCase().replace(/\s+/g, " ");
+    }
+
+    const encryptedText = caesarShiftText(CONFIG.caesarPlaintext, CONFIG.caesarShift);
+
+    function clearPrankTimers() {
+      if (state.prankInterval) {
+        clearInterval(state.prankInterval);
+        state.prankInterval = null;
+      }
+      if (state.prankFlipTimer) {
+        clearTimeout(state.prankFlipTimer);
+        state.prankFlipTimer = null;
+      }
+      if (state.prankAdvanceTimer) {
+        clearTimeout(state.prankAdvanceTimer);
+        state.prankAdvanceTimer = null;
+      }
+    }
+
+    function setStage(index) {
+      if (index !== "prank") {
+        clearPrankTimers();
+      }
+      state.currentStage = index;
+
+      const card = document.getElementById("terminalCard");
+      const pill = document.getElementById("statusPill");
+      const stepLabel = document.getElementById("stepLabel");
+      const prankEl = document.getElementById("stagePrank");
+
+      card.classList.remove("prank-alert", "prank-jk");
+      pill.classList.remove("alert");
+
+      if (index === "prank") {
+        for (let i = 0; i < 4; i++) {
+          document.getElementById("stage" + i).classList.remove("active");
+          const bar = document.getElementById("bar" + i);
+          bar.classList.remove("done", "active");
+          bar.classList.add("prank");
+        }
+        prankEl.classList.add("active");
+        card.classList.add("prank-alert");
+        pill.classList.add("alert");
+        pill.textContent = "ALERT";
+        stepLabel.textContent = "HOLD ON...";
+        startPrankSequence();
+        return;
+      }
+
+      prankEl.classList.remove("active");
+      const statusNames = ["BOOT", "WIRING", "CIPHER", "UNLOCKED"];
+      pill.textContent = statusNames[index] || "LIVE";
+      stepLabel.textContent = "STEP " + index + " / 3";
+
+      for (let i = 0; i < 4; i++) {
+        const st = document.getElementById("stage" + i);
+        const bar = document.getElementById("bar" + i);
+        st.classList.toggle("active", i === index);
+        bar.classList.remove("prank");
+        bar.classList.toggle("done", i < index);
+        bar.classList.toggle("active", i === index);
+      }
+
+      if (index === 1) {
+        requestAnimationFrame(drawWires);
+      }
+      if (index === 3) {
+        renderBirthdayStats();
+        launchConfetti(140);
+      }
+    }
+
+    function startPrankSequence() {
+      clearPrankTimers();
+      state.prankRevealShown = false;
+
+      const prankCard = document.getElementById("prankCard");
+      const prankBadge = document.getElementById("prankBadge");
+      const prankHeadline = document.getElementById("prankHeadline");
+      const prankSub = document.getElementById("prankSub");
+      const prankTimer = document.getElementById("prankTimer");
+      const prankLog = document.getElementById("prankLog");
+      const prankBtnRow = document.getElementById("prankBtnRow");
+      const jkBtnRow = document.getElementById("jkBtnRow");
+      const prankPrompt = document.getElementById("prankPrompt");
+
+      prankCard.classList.remove("jk-mode");
+      prankTimer.classList.remove("jk-pop");
+      prankLog.classList.remove("jk-log");
+      prankPrompt.innerHTML = '<span class="dim">root@meli-phone:~#</span> ./thanks_for_access.sh';
+      prankBadge.textContent = "ACCESS GRANTED";
+      prankBadge.style.color = "";
+      prankBadge.style.borderColor = "";
+      prankBadge.style.background = "";
+      prankHeadline.textContent = "Thank you for allowing me access to your phone.";
+      prankSub.textContent = "Deploying payload in...";
+      prankBtnRow.style.display = "";
+      jkBtnRow.style.display = "none";
+
+      let remaining = CONFIG.prankSeconds || 5;
+      const lines = CONFIG.prankLines || ["[WARN] Preparing final payload..."];
+      prankTimer.textContent = String(remaining);
+      prankLog.textContent = lines[0];
+
+      state.prankInterval = setInterval(() => {
+        remaining -= 1;
+        if (remaining > 0) {
+          prankTimer.textContent = String(remaining);
+          const lineIdx = Math.min((CONFIG.prankSeconds - remaining), lines.length - 1);
+          prankLog.textContent = lines[lineIdx];
+        } else {
+          revealJK();
+        }
+      }, 1000);
+    }
+
+    function revealJK() {
+      if (state.prankRevealShown) return;
+      state.prankRevealShown = true;
+      clearPrankTimers();
+
+      const card = document.getElementById("terminalCard");
+      const pill = document.getElementById("statusPill");
+      const stepLabel = document.getElementById("stepLabel");
+      const prankCard = document.getElementById("prankCard");
+      const prankBadge = document.getElementById("prankBadge");
+      const prankHeadline = document.getElementById("prankHeadline");
+      const prankSub = document.getElementById("prankSub");
+      const prankTimer = document.getElementById("prankTimer");
+      const prankLog = document.getElementById("prankLog");
+      const prankBtnRow = document.getElementById("prankBtnRow");
+      const jkBtnRow = document.getElementById("jkBtnRow");
+      const prankPrompt = document.getElementById("prankPrompt");
+
+      card.classList.remove("prank-alert");
+      card.classList.add("prank-jk");
+      pill.classList.remove("alert");
+      pill.textContent = "JK :)";
+      stepLabel.textContent = "GOTCHA!";
+      for (let i = 0; i < 4; i++) {
+        const bar = document.getElementById("bar" + i);
+        bar.classList.remove("prank");
+        bar.classList.add("done");
+      }
+
+      prankCard.classList.add("jk-mode");
+      prankPrompt.innerHTML = '<span class="dim">root@dojang:~#</span> echo "JK!"';
+      prankBadge.textContent = "TOTALLY SAFE";
+      prankBadge.style.color = "var(--green)";
+      prankBadge.style.borderColor = "rgba(52, 245, 150, 0.5)";
+      prankBadge.style.background = "rgba(52, 245, 150, 0.1)";
+      prankTimer.classList.add("jk-pop");
+      prankTimer.textContent = "JK!";
+      prankHeadline.textContent = "Haha, got you! Here's your happy birthday message!";
+      prankSub.textContent = "Zero access taken, zero data touched — 100% prank.";
+      prankLog.classList.add("jk-log");
+      prankLog.textContent = "[ OK ] Loading your actual belated birthday note...";
+      prankBtnRow.style.display = "none";
+      jkBtnRow.style.display = "";
+
+      launchConfetti(80);
+      state.prankAdvanceTimer = setTimeout(() => setStage(3), 2400);
+    }
+
+    // =========================================================================
+    //  STAGE 0: BOOT SEQUENCE
+    // =========================================================================
+    const bootLines = [
+      { tag: "[ OK ]", cls: "tag-ok",   text: " Initializing meli_bday_os v1.0 (belated-release)..." },
+      { tag: "[ OK ]", cls: "tag-ok",   text: " Verifying QR payload: totally_not_phishing.sig" },
+      { tag: "[ OK ]", cls: "tag-ok",   text: " Checking credentials: " + CONFIG.beltRank + " verified." },
+      { tag: "[ OK ]", cls: "tag-ok",   text: " Homeschool schedule pinged... zero pop quizzes found." },
+      { tag: "[WARN]", cls: "tag-warn", text: " Camp breadboard flashback detected! Safety check armed." },
+      { tag: "[INFO]", cls: "tag-info", text: " Ready. 2 quick mini-challenges to unlock your note." }
+    ];
+
+    function clearBootTimers() {
+      state.bootTimers.forEach((t) => clearTimeout(t));
+      state.bootTimers = [];
+    }
+
+    function finishBoot() {
+      clearBootTimers();
+      const log = document.getElementById("bootLog");
+      log.innerHTML = "";
+      bootLines.forEach((item) => appendBootLine(item));
+      const cur = document.createElement("p");
+      cur.className = "boot-line";
+      cur.innerHTML = '<span class="tag-ok">&gt;</span> Awaiting user input <span class="cursor"></span>';
+      log.appendChild(cur);
+
+      const startBtn = document.getElementById("startBtn");
+      startBtn.disabled = false;
+      startBtn.textContent = "> START DEPLOYMENT";
+      document.getElementById("skipBootBtn").style.display = "none";
+    }
+
+    function appendBootLine(item) {
+      const log = document.getElementById("bootLog");
+      const p = document.createElement("p");
+      p.className = "boot-line";
+      const span = document.createElement("span");
+      span.className = item.cls;
+      span.textContent = item.tag;
+      p.appendChild(span);
+      p.appendChild(document.createTextNode(item.text));
+      log.appendChild(p);
+    }
+
+    function runBoot() {
+      clearBootTimers();
+      const log = document.getElementById("bootLog");
+      log.innerHTML = "";
+      const startBtn = document.getElementById("startBtn");
+      startBtn.disabled = true;
+      startBtn.textContent = "> INITIALIZING...";
+      document.getElementById("skipBootBtn").style.display = "";
+
+      bootLines.forEach((item, idx) => {
+        const timer = setTimeout(() => {
+          appendBootLine(item);
+          if (idx === bootLines.length - 1) {
+            const doneTimer = setTimeout(finishBoot, 350);
+            state.bootTimers.push(doneTimer);
+          }
+        }, idx * 420);
+        state.bootTimers.push(timer);
+      });
+    }
+
+    // =========================================================================
+    //  STAGE 1: BREADBOARD WIRE-CONNECTING MINI-GAME
+    // =========================================================================
+    function shuffle(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function buildBreadboard() {
+      // Ensure order isn't trivially straight across
+      let order = ["vcc", "tx", "gnd"];
+      do {
+        order = shuffle(order);
+      } while (order[0] === "vcc" && order[1] === "tx" && order[2] === "gnd");
+      state.rightOrder = order;
+
+      const leftCol = document.getElementById("leftPins");
+      const rightCol = document.getElementById("rightPins");
+      leftCol.innerHTML = "";
+      rightCol.innerHTML = "";
+
+      PINS.forEach((pin) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pin-btn " + pin.cls;
+        btn.dataset.pin = pin.id;
+        btn.innerHTML =
+          '<span><strong>' + pin.icon + " " + pin.label + '</strong><span class="pin-sub">' + pin.sub + '</span></span>' +
+          '<span class="pin-dot" aria-hidden="true"></span>';
+        btn.addEventListener("click", () => handleLeftClick(pin.id));
+        leftCol.appendChild(btn);
+      });
+
+      state.rightOrder.forEach((pinId) => {
+        const meta = RIGHT_META[pinId];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pin-btn right " + meta.cls;
+        btn.dataset.pin = pinId;
+        btn.innerHTML =
+          '<span><strong>' + meta.label + " " + meta.icon + '</strong><span class="pin-sub">' + meta.sub + '</span></span>' +
+          '<span class="pin-dot" aria-hidden="true"></span>';
+        btn.addEventListener("click", () => handleRightClick(pinId));
+        rightCol.appendChild(btn);
+      });
+
+      updateBreadboardUI();
+    }
+
+    function setFeedback(elId, type, msg) {
+      const el = document.getElementById(elId);
+      el.className = "console-feedback" + (type ? " " + type : "");
+      el.textContent = msg;
+    }
+
+    function handleLeftClick(pinId) {
+      if (state.connections[pinId]) {
+        setFeedback("wireFeedback", "ok", "[OK] " + pinId.toUpperCase() + " is already safely connected.");
+        return;
+      }
+      state.selectedLeft = (state.selectedLeft === pinId) ? null : pinId;
+      updateBreadboardUI();
+      if (state.selectedLeft) {
+        setFeedback("wireFeedback", "", "Selected " + pinId.toUpperCase() + ". Now tap its matching header on the right.");
+      } else {
+        setFeedback("wireFeedback", "", "Selection cleared. Tap a left pin to connect.");
+      }
+    }
+
+    function triggerShortCircuit(message) {
+      state.boardsFried += 1;
+      document.getElementById("fryCounter").textContent = "Boards fried: " + state.boardsFried;
+      const card = document.getElementById("terminalCard");
+      card.classList.remove("shake");
+      void card.offsetWidth; // trigger reflow to restart shake
+      card.classList.add("shake");
+      setFeedback("wireFeedback", "err", message);
+    }
+
+    function handleRightClick(rightId) {
+      if (!state.selectedLeft) {
+        setFeedback("wireFeedback", "warn", "Pick a source pin on the left side first!");
+        return;
+      }
+
+      const leftId = state.selectedLeft;
+      const alreadyUsed = Object.values(state.connections).includes(rightId);
+      if (alreadyUsed) {
+        setFeedback("wireFeedback", "warn", "That header already has a jumper wire plugged in.");
+        return;
+      }
+
+      if (leftId === rightId) {
+        state.connections[leftId] = rightId;
+        state.selectedLeft = null;
+        const count = Object.keys(state.connections).length;
+        if (count === PINS.length) {
+          setFeedback("wireFeedback", "ok", "[OK] All 3 wires connected cleanly! Board intact — zero magic smoke.");
+          document.getElementById("toStage2Btn").disabled = false;
+        } else {
+          setFeedback("wireFeedback", "ok", "[OK] " + leftId.toUpperCase() + " wired cleanly! Keep going.");
+        }
+        updateBreadboardUI();
+      } else if ((leftId === "vcc" && rightId === "gnd") || (leftId === "gnd" && rightId === "vcc")) {
+        state.selectedLeft = null;
+        updateBreadboardUI();
+        triggerShortCircuit("[SHORT CIRCUIT!] Zap! VCC to GND let the magic smoke out. (Classic camp moment!) Try again.");
+      } else {
+        state.selectedLeft = null;
+        updateBreadboardUI();
+        triggerShortCircuit("[BZZT] Wrong pinout (" + leftId.toUpperCase() + " → " + rightId.toUpperCase() + "). Resetting wire before anything sparks!");
+      }
+    }
+
+    function updateBreadboardUI() {
+      const leftBtns = document.querySelectorAll("#leftPins .pin-btn");
+      const rightBtns = document.querySelectorAll("#rightPins .pin-btn");
+      const connectedRight = new Set(Object.values(state.connections));
+
+      leftBtns.forEach((btn) => {
+        const id = btn.dataset.pin;
+        btn.classList.toggle("selected", state.selectedLeft === id);
+        btn.classList.toggle("connected", Boolean(state.connections[id]));
+      });
+
+      rightBtns.forEach((btn) => {
+        const id = btn.dataset.pin;
+        btn.classList.toggle("connected", connectedRight.has(id));
+      });
+
+      const count = Object.keys(state.connections).length;
+      document.getElementById("wireProgress").textContent = "Connected: " + count + " / 3";
+      document.getElementById("fryCounter").textContent = "Boards fried: " + state.boardsFried;
+      drawWires();
+    }
+
+    function drawWires() {
+      const svg = document.getElementById("wireSvg");
+      const area = document.getElementById("breadboardArea");
+      if (!svg || !area) return;
+
+      const areaRect = area.getBoundingClientRect();
+      if (areaRect.width === 0 || areaRect.height === 0) return;
+
+      svg.setAttribute("viewBox", "0 0 " + areaRect.width + " " + areaRect.height);
+      svg.innerHTML = "";
+
+      Object.entries(state.connections).forEach(([leftId, rightId]) => {
+        const leftDot = document.querySelector('#leftPins .pin-btn[data-pin="' + leftId + '"] .pin-dot');
+        const rightDot = document.querySelector('#rightPins .pin-btn[data-pin="' + rightId + '"] .pin-dot');
+        if (!leftDot || !rightDot) return;
+
+        const lr = leftDot.getBoundingClientRect();
+        const rr = rightDot.getBoundingClientRect();
+
+        const x1 = lr.left + lr.width / 2 - areaRect.left;
+        const y1 = lr.top + lr.height / 2 - areaRect.top;
+        const x2 = rr.left + rr.width / 2 - areaRect.left;
+        const y2 = rr.top + rr.height / 2 - areaRect.top;
+        const cx = (x1 + x2) / 2;
+
+        const pinInfo = PINS.find((p) => p.id === leftId);
+        const color = pinInfo ? pinInfo.color : "#34f596";
+
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2);
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", color);
+        path.setAttribute("stroke-width", "4");
+        path.setAttribute("stroke-linecap", "round");
+        path.style.filter = "drop-shadow(0 0 6px " + color + ")";
+        svg.appendChild(path);
+      });
+    }
+
+    // =========================================================================
+    //  STAGE 2: CAESAR SHIFT PUZZLE
+    // =========================================================================
+    function initCipher() {
+      document.getElementById("cipherDisplay").textContent = encryptedText;
+      document.getElementById("hintText").textContent =
+        "Clue: this phrase was shifted forward by " + CONFIG.caesarShift +
+        " letters. Slide the decoder back by " + CONFIG.caesarShift + " to reveal the key!";
+      document.getElementById("decodedPreview").textContent = encryptedText;
+      document.getElementById("shiftSlider").value = "0";
+      document.getElementById("shiftValLabel").textContent = "Shift back: 0";
+      document.getElementById("cipherInput").value = "";
+      document.getElementById("hintBox").classList.remove("open");
+      document.getElementById("toggleHintBtn").textContent = "Show Cipher Helper";
+      document.getElementById("unlockBtn").disabled = false;
+    }
+
+    function checkCipher() {
+      const userVal = normalizePhrase(document.getElementById("cipherInput").value);
+      const targetVal = normalizePhrase(CONFIG.caesarPlaintext);
+
+      if (!userVal) {
+        setFeedback("cipherFeedback", "warn", "Type your decoded guess first!");
+        return;
+      }
+
+      if (userVal === targetVal) {
+        document.getElementById("unlockBtn").disabled = true;
+        setFeedback("cipherFeedback", "ok", "[ACCESS GRANTED] Key accepted! Running payload...");
+        clearPrankTimers();
+        state.prankFlipTimer = setTimeout(() => setStage("prank"), 450);
+      } else {
+        const card = document.getElementById("terminalCard");
+        card.classList.remove("shake");
+        void card.offsetWidth;
+        card.classList.add("shake");
+        setFeedback("cipherFeedback", "err", "[DENIED] Firewall blocked '" + userVal + "'. Try the cipher helper below if you want a boost!");
+      }
+    }
+
+    // =========================================================================
+    //  STAGE 3: BIRTHDAY SCREEN & CONFETTI
+    // =========================================================================
+    function populateBirthdayContent() {
+      document.getElementById("windowTitle").textContent =
+        CONFIG.nickname.toLowerCase() + "@dojang:~ — bash";
+      document.getElementById("bdayTitle").textContent = CONFIG.birthdayTitle;
+      document.getElementById("bdaySubtitle").textContent = CONFIG.birthdaySubtitle;
+      document.getElementById("beltLabel").textContent = CONFIG.beltRank;
+      document.getElementById("statName").textContent =
+        CONFIG.recipientName + ' ("' + CONFIG.nickname + '")';
+      document.getElementById("statBelt").textContent = CONFIG.beltRank;
+      document.getElementById("easterEggBox").textContent = CONFIG.easterEggText;
+
+      const letterCard = document.getElementById("letterCard");
+      letterCard.innerHTML = "";
+      CONFIG.birthdayMessage.forEach((para) => {
+        const p = document.createElement("p");
+        p.textContent = para;
+        letterCard.appendChild(p);
+      });
+      const sig = document.createElement("p");
+      sig.className = "signature";
+      sig.textContent = CONFIG.senderName;
+      letterCard.appendChild(sig);
+
+      const list = document.getElementById("patchNotesList");
+      list.innerHTML = "";
+      CONFIG.patchNotes.forEach((note) => {
+        const li = document.createElement("li");
+        li.textContent = note;
+        list.appendChild(li);
+      });
+    }
+
+    function renderBirthdayStats() {
+      const friedText =
+        state.boardsFried === 0
+          ? "0 (New record!)"
+          : state.boardsFried + (state.boardsFried === 1 ? " (Still safe!)" : " (Camp flashbacks!)");
+      document.getElementById("statFried").textContent = friedText;
+    }
+
+    // Lightweight Canvas Confetti
+    const confetti = {
+      particles: [],
+      running: false,
+      canvas: document.getElementById("confettiCanvas"),
+      ctx: document.getElementById("confettiCanvas").getContext("2d")
+    };
+
+    function resizeConfetti() {
+      confetti.canvas.width = window.innerWidth;
+      confetti.canvas.height = window.innerHeight;
+    }
+
+    function launchConfetti(count = 120) {
+      resizeConfetti();
+      const colors = ["#34f596", "#38bdf8", "#f5c542", "#ffffff", "#fbbf24"];
+      for (let i = 0; i < count; i++) {
+        confetti.particles.push({
+          x: Math.random() * confetti.canvas.width,
+          y: -15 - Math.random() * 140,
+          w: 6 + Math.random() * 6,
+          h: 4 + Math.random() * 8,
+          vx: (Math.random() - 0.5) * 4,
+          vy: 2.5 + Math.random() * 3.8,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.2,
+          color: colors[i % colors.length],
+          alpha: 1
+        });
+      }
+      if (!confetti.running) {
+        confetti.running = true;
+        requestAnimationFrame(stepConfetti);
+      }
+    }
+
+    function stepConfetti() {
+      const ctx = confetti.ctx;
+      const w = confetti.canvas.width;
+      const h = confetti.canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      confetti.particles.forEach((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        if (p.y > h * 0.72) p.alpha -= 0.018;
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+
+      confetti.particles = confetti.particles.filter((p) => p.alpha > 0 && p.y < h + 20);
+      if (confetti.particles.length > 0) {
+        requestAnimationFrame(stepConfetti);
+      } else {
+        confetti.running = false;
+        ctx.clearRect(0, 0, w, h);
+      }
+    }
+
+    // =========================================================================
+    //  EVENT LISTENERS & INIT
+    // =========================================================================
+    document.getElementById("startBtn").addEventListener("click", () => setStage(1));
+    document.getElementById("skipBootBtn").addEventListener("click", finishBoot);
+    document.getElementById("toStage2Btn").addEventListener("click", () => setStage(2));
+
+    document.getElementById("resetWiresBtn").addEventListener("click", () => {
+      state.selectedLeft = null;
+      state.connections = {};
+      document.getElementById("toStage2Btn").disabled = true;
+      setFeedback("wireFeedback", "", "Wires unplugged. Tap a left pin to start fresh.");
+      updateBreadboardUI();
+    });
+
+    document.getElementById("unlockBtn").addEventListener("click", checkCipher);
+    document.getElementById("cipherInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") checkCipher();
+    });
+
+    document.getElementById("toggleHintBtn").addEventListener("click", () => {
+      const box = document.getElementById("hintBox");
+      const open = box.classList.toggle("open");
+      document.getElementById("toggleHintBtn").textContent = open ? "Hide Cipher Helper" : "Show Cipher Helper";
+    });
+
+    document.getElementById("shiftSlider").addEventListener("input", (e) => {
+      const back = Number(e.target.value);
+      document.getElementById("shiftValLabel").textContent = "Shift back: " + back;
+      document.getElementById("decodedPreview").textContent = caesarShiftText(encryptedText, -back);
+    });
+
+    document.getElementById("confettiBtn").addEventListener("click", () => launchConfetti(110));
+
+    document.getElementById("eggBtn").addEventListener("click", () => {
+      document.getElementById("easterEggBox").classList.toggle("open");
+    });
+
+    document.getElementById("prankStopBtn").addEventListener("click", revealJK);
+    document.getElementById("toRealBdayBtn").addEventListener("click", () => setStage(3));
+
+    document.getElementById("replayBtn").addEventListener("click", () => {
+      clearPrankTimers();
+      state.prankRevealShown = false;
+      state.selectedLeft = null;
+      state.connections = {};
+      state.boardsFried = 0;
+      document.getElementById("toStage2Btn").disabled = true;
+      document.getElementById("easterEggBox").classList.remove("open");
+      setFeedback("wireFeedback", "", "Select a left pin to start wiring.");
+      setFeedback("cipherFeedback", "", "Hint: each letter was shifted forward in the alphabet.");
+      buildBreadboard();
+      initCipher();
+      setStage(0);
+      runBoot();
+    });
+
+    window.addEventListener("resize", () => {
+      resizeConfetti();
+      if (state.currentStage === 1) drawWires();
+    });
+
+    // Boot it up!
+    populateBirthdayContent();
+    buildBreadboard();
+    initCipher();
+    resizeConfetti();
+    runBoot();
+  </script>
+</body>
+</html>
